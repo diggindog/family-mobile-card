@@ -66,3 +66,25 @@ These are presentation filters. They do not restrict access to Home Assistant ca
 | show_description, show_empty_days | Both false. Descriptions are plain text |
 
 Verify with node test.cjs from the repository root. Before relying on a profile, test it in its own signed-in session and verify any required access restrictions independently in Home Assistant.
+
+## Compact agenda and event details · v0.6.1
+
+Update in HACS, then copy the options you want from settings.example.yaml into your local agenda block. Existing configurations keep expanded days and full addresses until changed. Use the dashboard refresh command after editing included YAML. If needed, save the parent dashboard file again. No new backend component is required.
+
+| Option | Behavior |
+| --- | --- |
+| layout | agenda for regular spacing, compact for denser rows, collapsible for regular spacing with folding days |
+| collapsible | Explicit true or false overrides the layout's folding default. Use true with compact to combine both |
+| expanded_days | First N calendar days open initially, starting today. Range 0 through days, default 1. Day toggles persist across data refreshes during this session |
+| expand_today | True bypasses max_events for today. Other days retain their expandable overflow |
+| show_counts | Day totals include events behind the more link. Default true |
+| height | auto grows naturally. A number fixes the scrollable list height in CSS pixels, clamped to 120–1200 |
+| indicator | bar, dot or badge using the source color |
+| location_mode | full, venue or hidden in the list. Venue uses the first comma or line separated component and omits repeated event titles and likely street numbers. Free-form addresses may need review |
+| event_popup | Enabled by default. Select an event to open the native dialog. Close with Close or Escape |
+| popup_calendar_name | Show the source in the dialog independently of show_calendar_name. Default true |
+| popup_location | Show full address in details. Default true. show_location false suppresses the address and map everywhere |
+| popup_description | Default false. Turn on separately from inline show_description. Descriptions use plain text |
+| show_maps | Default true. Selecting Open in Maps sends the displayed address to Google Maps. No address is sent until you follow that link |
+
+All options above may be overridden per profile. Busy-only sources omit location and description in both views. Display settings do not restrict API access. For shared devices choose conservative global defaults and enable more information only on linked profiles. Refreshing data leaves the open dialog as a snapshot until dismissed. Switching accounts closes it.

@@ -1,3 +1,9 @@
+## 0.6.1
+
+- Added compact and collapsible day groups, counts, configurable markers, fixed or automatic height and venue-only locations.
+- Added event dialogs with optional descriptions and Google Maps links. Kept busy-only and location restrictions in detail views.
+- Preserved manual day toggles across data refreshes and closed open details on profile changes.
+
 ## 0.6.0
 
 - Optional multi-calendar agenda with per-account source lists, colors, privacy display options and expandable daily groups.

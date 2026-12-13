@@ -12,11 +12,49 @@ const styles = `
   .agenda,footer {grid-column:1/-1}
   .agenda ~ article {grid-column:auto}
   .agenda + article:last-of-type {grid-column:1/-1}
-  .agenda h4 {margin:12px 0 6px; font-size:.94rem; color:var(--muted)}
-  .event {border-left:4px solid; padding:6px 10px; margin:6px 0}
+  .agenda {min-width:0}
+  .agenda-body {overflow:auto; overscroll-behavior:contain}
+  .date-group + .date-group {border-top:1px solid var(--line)}
+  .date-group > summary,.day-title {
+    list-style:none; display:flex; align-items:center; gap:8px;
+    min-height:44px; padding:6px 0; font-weight:650; color:var(--ink);
+  }
+  .date-group > summary::-webkit-details-marker {display:none}
+  .date-group > summary::after {
+    content:"";width:7px;height:7px; border:solid currentColor;border-width:0 2px 2px 0;
+    transform:rotate(45deg); margin:0 6px 3px 3px;
+  }
+  .date-group[open] > summary::after {transform:rotate(225deg);margin-bottom:-3px}
+  .event-count {margin-left:auto;color:var(--muted);font-weight:500; font-size:.88rem}
+  button.event, .dismiss {appearance:none;cursor:pointer;font:inherit;color:inherit;text-align:left}
+  .event {
+    display:block; width:100%; box-sizing:border-box; border:0; border-left:4px solid;
+    background:transparent; padding:8px 10px; margin:5px 0 9px; overflow-wrap:anywhere;
+  }
+  button.event {min-height:44px}
+  .compact .event {padding:5px 9px;margin:2px 0 7px}
+  .event-title {display:block;font-weight:600}
+  .event.dot,.event.badge {border:0;position:relative;padding-left:21px}
+  .event.dot::before,.event.badge::before {position:absolute;left:5px;top:12px;content:"";
+    width:9px;height:9px;border-radius:50%;background:var(--source)}
+  .event.badge::before {width:10px;height:15px;top:8px;border-radius:3px}
   .event.active {background:var(--sky); border-radius:0 10px 10px 0}
   .event small {margin:0; line-height:1.45}
-  .agenda summary {cursor:pointer; padding:12px 0; color:var(--accent)}
+  .compact .place {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+  .event-dialog {
+    width:min(430px,92vw);max-height:85dvh;overflow:auto;padding:20px;
+    background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:20px;
+    box-shadow:0 15px 55px #0004;overflow-wrap:anywhere;
+  }
+  .dark .event-dialog {background:#142231}
+  .event-dialog::backdrop {background:#071321a8}
+  .popup-head {display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--accent)}
+  .dismiss,.map-link {background:var(--sky);border:0;border-radius:12px;display:inline-flex;
+    align-items:center;min-height:44px;padding:0 14px;color:var(--accent);font-weight:600}
+  .event-dialog p {margin:12px 0; font-weight:400}
+  .notes {white-space:pre-wrap}
+  .agenda :focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+  .agenda summary:not(.day-title) {cursor:pointer; padding:12px 0; color:var(--accent)}
   footer {font-size:.83rem; text-align:center; color:var(--muted)}
   .home > *, section > *, .day {min-width:0}
   article {padding:14px 16px;border-radius:18px;border:1px solid var(--line);background:#fff}
@@ -107,7 +145,7 @@ function element(tag, className, text) {
   return node;
 }
 
-const CARD_VERSION = "v0.6.0";
+const CARD_VERSION = "v0.6.1";
 const DAY = 86400000;
 const bound = (n, fallback, low, high) => Number.isFinite(n)
   ? Math.min(high, Math.max(low, Math.trunc(n))) : fallback;
@@ -187,6 +225,63 @@ function eventsForDay(events, start, end, now, options) {
       a.title.localeCompare(b.title));
 }
 
+// Keep the original address for Maps. Only shorten the display copy.
+function eventPlace(item, opts) {
+  if (!item.location || item.source.busy_only || opts.show_location === false) return {};
+  const original = String(item.location).trim();
+  const parts = original.split(/[,\n]+/).map(part => part.trim()).filter(Boolean);
+  const key = text => text.toLowerCase().replace(/\s+/g," ").trim();
+  while (parts.length > 1 && key(parts[0]) === key(parts[1])) parts.shift();
+  const full = parts.join(", ");
+  const mode = opts.location_mode || "full";
+  let inline = mode === "venue" ? parts[0] : mode === "hidden" ? "" : full;
+  if (mode === "venue" && /^\d+\s+/u.test(inline || "")) inline = "";
+  if (inline && key(inline) === key(item.title)) inline = "";
+  return {inline, full, original};
+}
+
+function eventDate(item, zone, clock, opts) {
+  const day = time => new Date(time).toLocaleDateString("en-US", {
+    timeZone:zone, weekday:"short", month:"short", day:"numeric", year:"numeric"
+  });
+  const first = day(item.start);
+  // All-day calendar intervals have an exclusive end date.
+  const last = day(item.end - (item.allDay ? 1 : 0));
+  if (item.allDay || opts.show_time === false) {
+    return first + (first === last ? "" : " – "+last) + (item.allDay ? " · All day" : "");
+  }
+  const from = first+" · "+clock(item.start);
+  if (opts.show_end_time === false) return from;
+  return from+" – "+(first === last ? "" : last+" · ")+clock(item.end);
+}
+
+function eventDialog(item, opts, zone, clock) {
+  const dialog = element("dialog","event-dialog");
+  dialog.setAttribute("aria-labelledby","event-title");
+  const close = element("button","dismiss","Close");
+  close.type = "button";
+  close.onclick = () => dialog.close();
+  const top = element("div","popup-head");
+  top.append(element("strong","",opts.popup_calendar_name === false ? "Event" : item.source.name),close);
+  const title = element("h2","",item.title);
+  title.id = "event-title";
+  dialog.append(top,title,element("p","",eventDate(item,zone,clock,opts)));
+  const place = eventPlace(item,opts);
+  if (place.full && opts.popup_location !== false) {
+    dialog.append(element("p","",place.full));
+    if (opts.show_maps !== false) {
+      const link = element("a","map-link","Open in Maps ↗");
+      link.href = "https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(place.full);
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      dialog.append(link);
+    }
+  }
+  if (!item.source.busy_only && item.description && opts.popup_description === true)
+    dialog.append(element("p","notes",item.description));
+  return dialog;
+}
+
 class FamilyMobileCard extends HTMLElement {
   constructor() {
     super();
@@ -207,6 +302,8 @@ class FamilyMobileCard extends HTMLElement {
       if (!previous.pending && Date.now() >= previous.next) this.loadAgenda(previous);
       return;
     }
+    this.closeEvent();
+    this.dayOpen = new Map();
     this.expanded = new Set();
     const state = this.agendaState = {key, connection:this.data.connection, options,
       events:[], failed:[], next:Infinity};
@@ -249,13 +346,16 @@ class FamilyMobileCard extends HTMLElement {
     const state = this.agendaState;
     const opts = state?.options;
     if (!opts || opts.enabled === false || !opts.sources.length) return;
-    const card = element("article","agenda");
+    const card = element("article",opts.layout === "compact" ? "agenda compact" : "agenda");
     const heading = element("h3","");
     const icon = element("ha-icon","");
     icon.setAttribute("icon","mdi:calendar-month-outline");
     icon.setAttribute("aria-hidden","true");
     heading.append(icon,element("span","",opts.title || "Family calendar"));
     card.append(heading);
+    const body = element("div","agenda-body");
+    if (Number.isFinite(opts.height)) body.style.height = bound(opts.height,300,120,1200)+"px";
+    card.append(body);
     const clock = time => new Date(time).toLocaleTimeString("en-US",{
       timeZone:zone,hour:"numeric",minute:"2-digit",hourCycle:opts.time_format === "24h" ? "h23" : "h12"
     });
@@ -272,13 +372,48 @@ class FamilyMobileCard extends HTMLElement {
           timeZone:zone,weekday:"short",month:"short",day:"numeric"
         });
         const label = i === 0 ? "Today" : i === 1 ? "Tomorrow" : date;
-        const group = element("div","date-group");
-        group.append(element("h4","",label));
+        const key = state.window[i].date;
+        const collapsible = opts.collapsible ?? opts.layout === "collapsible";
+        const group = element(collapsible ? "details" : "div","date-group");
+        const dayHeader = element(collapsible ? "summary" : "div","day-title");
+        dayHeader.append(element("span","",label));
+        if (opts.show_counts !== false)
+          dayHeader.append(element("span","event-count",items.length+" event"+(items.length === 1 ? "" : "s")));
+        group.append(dayHeader);
+        if (collapsible) {
+          const initial = i < bound(opts.expanded_days,1,0,opts.days);
+          group.open = this.dayOpen.get(key) ?? initial;
+          group.ontoggle = () => {
+            if (group.isConnected && this.agendaState === state) this.dayOpen.set(key,group.open);
+          };
+        }
         if (!items.length) group.append(element("small","","No events"));
         items.forEach((item,index) => {
           const active = item.start <= now && now < item.end && start <= now && now < end;
-          const row = element("div",active && opts.highlight_active !== false ? "event active" : "event");
+          const clickable = opts.event_popup !== false;
+          const marker = ["dot","badge"].includes(opts.indicator) ? opts.indicator : "bar";
+          const row = element(clickable ? "button" : "div","event "+marker+
+            (active && opts.highlight_active !== false ? " active" : ""));
           row.style.borderLeftColor = item.source.color;
+          row.style.setProperty("--source",item.source.color);
+          if (clickable) {
+            row.type = "button";
+            row.setAttribute("aria-haspopup","dialog");
+            row.onclick = () => {
+              if (state !== this.agendaState || this.popup?.open) return;
+              const popup = eventDialog(item,opts,zone,clock);
+              this.popup = popup;
+              home.append(popup);
+              popup.onclose = () => {
+                popup.remove();
+                if (this.popup === popup) {
+                  this.popup = null;
+                  if (this.needsRender) this.render();
+                }
+              };
+              popup.showModal();
+            };
+          }
           const meta = [];
           if (active && opts.highlight_active !== false) meta.push("Now");
           if (opts.show_time !== false) {
@@ -289,14 +424,15 @@ class FamilyMobileCard extends HTMLElement {
           }
           if (opts.show_calendar_name !== false) meta.push(item.source.name);
           if (meta.length) row.append(element("small","",meta.join(" · ")));
-          row.append(element("p","",item.title));
-          if (item.location && opts.show_location !== false)
-            row.append(element("small","",item.location));
+          row.append(element("span","event-title",item.title));
+          const place = eventPlace(item,opts);
+          if (place.inline) row.append(element("small","place",place.inline));
           if (item.description && opts.show_description === true)
             row.append(element("small","",item.description));
-          if (index < opts.max_events) group.append(row);
+          const limit = i === 0 && opts.expand_today ? Infinity : opts.max_events;
+          if (index < limit) group.append(row);
           else {
-            if (index === opts.max_events) {
+            if (index === limit) {
               const more = element("details","");
               more.open = this.expanded?.has(state.window[i].date) || false;
               more.ontoggle = () => {
@@ -310,7 +446,7 @@ class FamilyMobileCard extends HTMLElement {
             group.lastElementChild.append(row);
           }
         });
-        card.append(group);
+        body.append(group);
       }
       if (!groups && !state.failed.length) card.append(element("small","","No upcoming events"));
       if (state.failed.length) card.append(element("small","","Unavailable · "+state.failed.join(", ")));
@@ -361,7 +497,13 @@ class FamilyMobileCard extends HTMLElement {
     this.watch();
     this.refresh();
   }
+  closeEvent() {
+    const dialog = this.popup;
+    this.popup = null;
+    if (dialog?.open) dialog.close();
+  }
   disconnectedCallback() {
+    this.closeEvent();
     clearInterval(this.clock);
     clearTimeout(this.retry);
     this.scheme.removeEventListener("change", this.refresh);
@@ -390,6 +532,10 @@ class FamilyMobileCard extends HTMLElement {
   }
   render() {
     if (!this.data || !this.config || !this.isConnected) return;
+    // A clock or weather update must not dismiss a modal while it is being read.
+    this.needsRender = Boolean(this.popup?.open);
+    if (this.needsRender) return;
+    const previousScroll = this.shadowRoot.querySelector?.(".agenda-body")?.scrollTop || 0;
     const mode = this.config.appearance || "auto";
     const dark = mode === "auto" ? (this.data.themes?.darkMode ?? this.scheme.matches) : mode === "dark";
     const home = element("div", dark ? "home dark" : "home");
@@ -514,6 +660,8 @@ class FamilyMobileCard extends HTMLElement {
       home.append(element("footer","","Loaded "+CARD_VERSION+suffix));
     }
     this.shadowRoot.replaceChildren(element("style","",styles),home);
+    const body = this.shadowRoot.querySelector?.(".agenda-body");
+    if (body && previousScroll) body.scrollTop = previousScroll;
   }
 }
 if (!customElements.get("family-mobile-card")) customElements.define("family-mobile-card", FamilyMobileCard);

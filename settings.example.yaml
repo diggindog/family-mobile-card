@@ -9,6 +9,23 @@ show_version: true
 agenda:
   enabled: true
   title: Family calendar
+  # Compact agenda with day controls. All options also work inside profiles.
+  layout: compact              # agenda, compact, collapsible
+  collapsible: true            # Allow individual days to open and close
+  expanded_days: 1             # First N days open on initial load
+  expand_today: true           # Show every remaining event today
+  show_counts: true
+  indicator: bar               # bar, dot, badge
+  location_mode: venue         # venue, full, hidden in the list
+  height: auto                 # auto or a pixel count from 120 to 1200
+
+  # Event details. show_location: false also disables the map link.
+  event_popup: true
+  popup_calendar_name: true
+  popup_location: true
+  popup_description: false
+  show_maps: true
+
   days: 3
   max_events: 4
   refresh_minutes: 5
@@ -17,7 +34,7 @@ agenda:
   show_end_time: true
   show_all_day: true
   show_empty_days: false
-  show_calendar_name: true
+  show_calendar_name: false
   show_location: true
   show_description: false
   hide_completed: true
@@ -32,10 +49,13 @@ agenda:
 
   profiles:
     person.example:
+      popup_description: true
       sources: [shared, personal, activities]
       days: 5
       max_events: 6
     person.example_child:
       sources: [shared, activities]
       show_location: false
+      popup_description: false
+      show_maps: false
       show_description: false
