@@ -1,0 +1,8 @@
+title: Family Mobile
+views:
+  - title: Home
+    path: home
+    type: panel
+    cards:
+      - type: custom:family-mobile-card
+        settings: !include ../family-mobile/settings.yaml

@@ -1,0 +1,7 @@
+# Copy locally. Replace the examples with your own entity IDs.
+family_name: Example
+appearance: auto
+weather: weather.example
+calendar: calendar.example
+dinner: sensor.example_meal
+joke: sensor.example_joke
