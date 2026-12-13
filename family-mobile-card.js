@@ -9,6 +9,15 @@ const styles = `
     padding:clamp(12px,2cqw,24px);
     padding-bottom:max(16px,env(safe-area-inset-bottom,0px));
   }
+  .agenda,footer {grid-column:1/-1}
+  .agenda ~ article {grid-column:auto}
+  .agenda + article:last-of-type {grid-column:1/-1}
+  .agenda h4 {margin:12px 0 6px; font-size:.94rem; color:var(--muted)}
+  .event {border-left:4px solid; padding:6px 10px; margin:6px 0}
+  .event.active {background:var(--sky); border-radius:0 10px 10px 0}
+  .event small {margin:0; line-height:1.45}
+  .agenda summary {cursor:pointer; padding:12px 0; color:var(--accent)}
+  footer {font-size:.83rem; text-align:center; color:var(--muted)}
   .home > *, section > *, .day {min-width:0}
   article {padding:14px 16px;border-radius:18px;border:1px solid var(--line);background:#fff}
   .dark article {background:#142231}
@@ -21,7 +30,7 @@ const styles = `
   article small {font-size:max(14px,.93rem);color:var(--muted);display:block;margin-bottom:4px}
   @container (min-width:680px) {
     .home {grid-template-columns:repeat(2,minmax(0,1fr))}
-    .hero,article:last-child:nth-child(even) {grid-column:1/-1}
+    .hero,article:not(.agenda ~ article):last-child:nth-child(even) {grid-column:1/-1}
   }
   .home {
     --ink:#102e48; --muted:#34556d; --accent:#036969; --line:#173f601f;
@@ -98,14 +107,217 @@ function element(tag, className, text) {
   return node;
 }
 
+const CARD_VERSION = "v0.6.0";
+const DAY = 86400000;
+const bound = (n, fallback, low, high) => Number.isFinite(n)
+  ? Math.min(high, Math.max(low, Math.trunc(n))) : fallback;
+
+// Compute local midnights independently so the range can include 23/25-hour days.
+function midnight(date, zone) {
+  const target = Date.parse(date + "T00:00:00Z");
+  let instant = target;
+  const formatter = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: zone, dateStyle:"short", timeStyle:"medium", hourCycle:"h23"
+  });
+  for (let i = 0; i < 3; i++) {
+    const wall = Date.parse(formatter.format(instant).replace(" ", "T") + "Z");
+    if (target === wall) break;
+    instant += target - wall;
+  }
+  return instant;
+}
+
+function agendaOptions(config, hass) {
+  const agenda = config?.agenda;
+  if (!agenda) return null; // Legacy single-event configuration.
+  const id = hass.user?.id;
+  const profiles = agenda.profiles || {};
+  const matches = Object.entries(profiles).filter(([key]) =>
+    id && (key === id || (key.startsWith("person.") && hass.states[key]?.attributes?.user_id === id)));
+  const profile = matches.length === 1 ? (matches[0][1] || {}) : {};
+  const options = {...agenda, ...profile};
+  const keys = Object.hasOwn(profile, "sources") ? profile.sources : agenda.default_sources;
+  const sources = [];
+  for (const key of Array.isArray(keys) ? keys : []) {
+    const source = agenda.sources?.[key];
+    if (!/^calendar\.[a-z0-9_]+$/.test(source?.entity || "") ||
+        sources.some(item => item.entity === source.entity)) continue;
+    sources.push({...source, name:source.name || key,
+      color:/^#[a-f0-9]{6}$/i.test(source.color) ? source.color : "var(--accent)"});
+  }
+  return {...options, sources, days:bound(options.days,3,1,14),
+    max_events:bound(options.max_events,4,1,50),
+    refresh_minutes:bound(options.refresh_minutes,5,1,60)};
+}
+
+function agendaWindow(today, zone, days) {
+  return Array.from({length:days+1}, (_, index) => {
+    const date = new Date(Date.parse(today) + index * DAY).toISOString().slice(0,10);
+    return {date, time:midnight(date,zone)};
+  });
+}
+
+function normalizeEvent(event, source, zone) {
+  const allDay = /^\d{4}-\d{2}-\d{2}$/.test(event.start);
+  const parse = value => {
+    if (!value) return NaN;
+    if (allDay) return midnight(value, zone);
+    const stamp = value.replace(" ", "T");
+    if (/(Z|[+-]\d\d:?\d\d)$/i.test(stamp)) return Date.parse(stamp);
+    // Offset-free local times occur with some providers.
+    const base = midnight(stamp.slice(0,10),zone);
+    const wall = Date.parse(stamp+"Z") - Date.parse(stamp.slice(0,10));
+    const guess = base + wall;
+    const clock = new Date(guess).toLocaleTimeString("sv-SE",{timeZone:zone,hourCycle:"h23"});
+    const day = new Date(guess).toLocaleDateString("sv-SE",{timeZone:zone});
+    return guess + Date.parse(stamp+"Z") - Date.parse(day+"T"+clock+"Z");
+  };
+  const start = parse(event.start), end = parse(event.end);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
+  const busy = source.busy_only === true;
+  return {start, end, allDay, source, title:busy ? "Busy" : event.summary || "Untitled",
+    location:busy ? "" : event.location, description:busy ? "" : event.description};
+}
+
+function eventsForDay(events, start, end, now, options) {
+  return events.filter(item => item.start < end && item.end > start &&
+    (options.hide_completed === false || item.end > now) &&
+    (options.show_all_day !== false || !item.allDay))
+    .sort((a,b) => Number(b.allDay)-Number(a.allDay) || a.start-b.start ||
+      a.title.localeCompare(b.title));
+}
+
 class FamilyMobileCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({mode:"open"});
     this.days = [];
     this.scheme = matchMedia("(prefers-color-scheme: dark)");
-    this.refresh = () => this.render();
+    this.refresh = () => { this.syncAgenda(); this.render(); };
   }
+  // Only request selected calendars. A profile change invalidates pending responses.
+  syncAgenda() {
+    if (!this.isConnected || !this.data || !this.config) return;
+    const options = agendaOptions(this.config, this.data);
+    const zone = this.data.config.time_zone;
+    const today = new Date().toLocaleDateString("sv-SE",{timeZone:zone});
+    const key = JSON.stringify([this.data.user?.id, zone, today, options]);
+    const previous = this.agendaState;
+    if (previous?.key === key && previous.connection === this.data.connection) {
+      if (!previous.pending && Date.now() >= previous.next) this.loadAgenda(previous);
+      return;
+    }
+    this.expanded = new Set();
+    const state = this.agendaState = {key, connection:this.data.connection, options,
+      events:[], failed:[], next:Infinity};
+    if (options?.enabled !== false && options?.sources.length) {
+      state.window = agendaWindow(today,zone,options.days);
+      this.loadAgenda(state);
+    }
+    this.render();
+  }
+
+  async loadAgenda(state) {
+    state.pending = true;
+    const zone = this.data.config.time_zone;
+    const results = await Promise.allSettled(state.options.sources.map(async source => {
+      const result = await this.data.callWS({
+        type:"call_service", domain:"calendar", service:"get_events",
+        target:{entity_id:source.entity}, return_response:true,
+        service_data:{
+          start_date_time:new Date(state.window[0].time).toISOString(),
+          end_date_time:new Date(state.window.at(-1).time).toISOString()
+        }
+      });
+      const events = result?.response?.[source.entity]?.events;
+      if (!Array.isArray(events)) throw Error("Calendar unavailable");
+      return events.map(event => normalizeEvent(event,source,zone)).filter(Boolean);
+    }));
+    if (state !== this.agendaState || !this.isConnected) return;
+    state.events = [];
+    state.failed = [];
+    results.forEach((result,i) => {
+      if (result.status === "fulfilled") state.events.push(...result.value);
+      else state.failed.push(state.options.sources[i].name);
+    });
+    state.pending = false;
+    state.next = Date.now() + state.options.refresh_minutes * 60000;
+    this.render();
+  }
+
+  drawAgenda(home, now, zone) {
+    const state = this.agendaState;
+    const opts = state?.options;
+    if (!opts || opts.enabled === false || !opts.sources.length) return;
+    const card = element("article","agenda");
+    const heading = element("h3","");
+    const icon = element("ha-icon","");
+    icon.setAttribute("icon","mdi:calendar-month-outline");
+    icon.setAttribute("aria-hidden","true");
+    heading.append(icon,element("span","",opts.title || "Family calendar"));
+    card.append(heading);
+    const clock = time => new Date(time).toLocaleTimeString("en-US",{
+      timeZone:zone,hour:"numeric",minute:"2-digit",hourCycle:opts.time_format === "24h" ? "h23" : "h12"
+    });
+    if (state.pending && !state.events.length) {
+      card.append(element("small","","Loading calendar…"));
+    } else {
+      let groups = 0;
+      for (let i=0; i<opts.days; i++) {
+        const start = state.window[i].time, end = state.window[i+1].time;
+        const items = eventsForDay(state.events,start,end,now,opts);
+        if (!items.length && (!opts.show_empty_days || state.failed.length)) continue;
+        groups++;
+        const date = new Date(start).toLocaleDateString("en-US",{
+          timeZone:zone,weekday:"short",month:"short",day:"numeric"
+        });
+        const label = i === 0 ? "Today" : i === 1 ? "Tomorrow" : date;
+        const group = element("div","date-group");
+        group.append(element("h4","",label));
+        if (!items.length) group.append(element("small","","No events"));
+        items.forEach((item,index) => {
+          const active = item.start <= now && now < item.end && start <= now && now < end;
+          const row = element("div",active && opts.highlight_active !== false ? "event active" : "event");
+          row.style.borderLeftColor = item.source.color;
+          const meta = [];
+          if (active && opts.highlight_active !== false) meta.push("Now");
+          if (opts.show_time !== false) {
+            let time = item.allDay ? "All day" : item.start < start ? "Continues" : clock(item.start);
+            if (!item.allDay && opts.show_end_time !== false)
+              time += item.end >= end ? " – midnight" : " – "+clock(item.end);
+            meta.push(time);
+          }
+          if (opts.show_calendar_name !== false) meta.push(item.source.name);
+          if (meta.length) row.append(element("small","",meta.join(" · ")));
+          row.append(element("p","",item.title));
+          if (item.location && opts.show_location !== false)
+            row.append(element("small","",item.location));
+          if (item.description && opts.show_description === true)
+            row.append(element("small","",item.description));
+          if (index < opts.max_events) group.append(row);
+          else {
+            if (index === opts.max_events) {
+              const more = element("details","");
+              more.open = this.expanded?.has(state.window[i].date) || false;
+              more.ontoggle = () => {
+                if (!more.isConnected) return;
+                if (more.open) this.expanded.add(state.window[i].date);
+                else this.expanded.delete(state.window[i].date);
+              };
+              more.append(element("summary","", (items.length-index)+" more"));
+              group.append(more);
+            }
+            group.lastElementChild.append(row);
+          }
+        });
+        card.append(group);
+      }
+      if (!groups && !state.failed.length) card.append(element("small","","No upcoming events"));
+      if (state.failed.length) card.append(element("small","","Unavailable · "+state.failed.join(", ")));
+    }
+    home.append(card);
+  }
+
   getCardSize() { return 10; }
   setConfig(config) {
     const settings = config.settings ?? config;
@@ -115,11 +327,15 @@ class FamilyMobileCard extends HTMLElement {
       household: settings.family_name ? settings.family_name + " family" : "Family"
     };
     this.watch();
-    this.render();
+    this.refresh();
   }
   set hass(hass) {
     const old = this.data;
     this.data = hass;
+    if (this.config?.agenda && (!old || old.connection !== hass.connection ||
+        old.user?.id !== hass.user?.id || old.config.time_zone !== hass.config.time_zone ||
+        Object.keys(this.config.agenda.profiles || {}).some(key => old.states[key] !== hass.states[key])))
+      this.syncAgenda();
     const id = this.config?.entity;
     const person = hass.states[this.personId];
     if (old?.connection !== hass.connection) this.watch();
@@ -127,7 +343,7 @@ class FamilyMobileCard extends HTMLElement {
       const source = this.config?.[key];
       return source && old?.states[source] !== hass.states[source];
     });
-    if (changed || !old || old.states[id] !== hass.states[id] || old.user !== hass.user || 
+    if (changed || !old || old.states[id] !== hass.states[id] || old.user !== hass.user ||
         old.themes?.darkMode !== hass.themes?.darkMode || this.picture !== person?.attributes.entity_picture)
       this.render();
   }
@@ -143,7 +359,7 @@ class FamilyMobileCard extends HTMLElement {
     this.scheme.addEventListener("change", this.refresh);
     this.clock = setInterval(this.refresh, 60000);
     this.watch();
-    this.render();
+    this.refresh();
   }
   disconnectedCallback() {
     clearInterval(this.clock);
@@ -151,6 +367,7 @@ class FamilyMobileCard extends HTMLElement {
     this.scheme.removeEventListener("change", this.refresh);
     this.stop?.();
     this.request = null;
+    this.agendaState = null;
   }
   async watch() {
     clearTimeout(this.retry);
@@ -263,7 +480,8 @@ class FamilyMobileCard extends HTMLElement {
       const state = this.data.states[id];
       return state && !["unknown","unavailable"].includes(state.state) ? state : null;
     };
-    if (this.config.calendar) {
+    if (this.config.agenda) this.drawAgenda(home,now.getTime(),zone);
+    else if (this.config.calendar) {
       const event = get(this.config.calendar);
       const fields = event?.attributes || {};
       const start = String(fields.start_time || "");
@@ -290,6 +508,11 @@ class FamilyMobileCard extends HTMLElement {
       add("silverware-fork-knife", "Dinner tonight", meal === "Unplanned" ? "No dinner planned yet" : meal || "Dinner unavailable");
     }
     if (this.config.joke) add("emoticon-happy-outline", "Joke of the day", get(this.config.joke)?.state || "Waiting for today’s joke.");
+    if (this.config.show_version) {
+      const installed = this.data.states[this.config.version_entity || "update.family_mobile_card"]?.attributes.installed_version;
+      const suffix = installed ? " · Installed "+installed : "";
+      home.append(element("footer","","Loaded "+CARD_VERSION+suffix));
+    }
     this.shadowRoot.replaceChildren(element("style","",styles),home);
   }
 }

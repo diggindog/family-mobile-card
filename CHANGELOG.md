@@ -1,3 +1,9 @@
+## 0.6.0
+
+- Optional multi-calendar agenda with per-account source lists, colors, privacy display options and expandable daily groups.
+- Added loaded and installed version footer, daylight-saving tests and stale response checks.
+- Existing single-calendar settings continue to work.
+
 ## 0.5.0
 
 - Added responsive outer spacing and aligned weather and supporting card breakpoints.

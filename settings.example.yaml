@@ -1,7 +1,41 @@
-# Copy locally. Replace the examples with your own entity IDs.
+# Local settings only. Use your own entity IDs and colors.
 family_name: Example
 appearance: auto
 weather: weather.example
-calendar: calendar.example
 dinner: sensor.example_meal
 joke: sensor.example_joke
+show_version: true
+
+agenda:
+  enabled: true
+  title: Family calendar
+  days: 3
+  max_events: 4
+  refresh_minutes: 5
+  time_format: 12h
+  show_time: true
+  show_end_time: true
+  show_all_day: true
+  show_empty_days: false
+  show_calendar_name: true
+  show_location: true
+  show_description: false
+  hide_completed: true
+  highlight_active: true
+
+  # Unlinked or ambiguous accounts get this list. Use [] to hide the agenda.
+  default_sources: [shared]
+  sources:
+    shared: {entity: calendar.example, name: Shared, color: "#26B7AB"}
+    personal: {entity: calendar.personal, name: Personal, color: "#679CF5"}
+    activities: {entity: calendar.activities, name: Activities, color: "#DB9232", busy_only: false}
+
+  profiles:
+    person.example:
+      sources: [shared, personal, activities]
+      days: 5
+      max_events: 6
+    person.example_child:
+      sources: [shared, activities]
+      show_location: false
+      show_description: false

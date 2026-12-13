@@ -7,6 +7,7 @@ class Element {
   append(...nodes){ this.children.push(...nodes); }
   replaceChildren(...nodes){ this.children=nodes; }
   set innerHTML(value){ this.firstChild={setAttribute(){}}; }
+  get lastElementChild(){return this.children.at(-1);}
   get text(){ return [this.textContent,...this.children.map(n=>n.text)].join(" "); }
 }
 global.HTMLElement=Element;
@@ -62,3 +63,67 @@ card.setConfig({settings:{weather:"weather.example",appearance:"light"}});
 assert.doesNotMatch(hero().text,/Pasta/);
 assert.doesNotMatch(hero().className,/dark/);
 console.log("Settings, optional sections and independent sensor refresh passed");
+
+// Exercise local dates, per-account requests, and stale responses.
+async function testAgenda() {
+  const calls = [];
+  let finish;
+  const api = {...hass, states:{...hass.states,
+    "person.example":{entity_id:"person.example",attributes:{user_id:"1"}},
+    "update.family_mobile_card":{attributes:{installed_version:"v0.6.0"}}
+  }, callWS:async query => {
+    const entity = query.target.entity_id;
+    calls.push(entity);
+    assert.equal(query.service,"get_events");
+    if (entity === "calendar.private") await new Promise(resolve=>{finish=resolve});
+    if (entity === "calendar.failed") throw Error("Unavailable");
+    const date = new Date().toISOString().slice(0,10);
+    const tomorrow = new Date(Date.now()+86400000).toISOString().slice(0,10);
+    const base = {start:date,end:tomorrow,location:"Hall",description:"Hidden"};
+    return {response:{[entity]:{events:[{...base,summary:entity},{...base,summary:"Second"}]}}};
+  }};
+  const settings = {show_version:true, agenda:{
+    sources:{shared:{entity:"calendar.shared"},private:{entity:"calendar.private"},
+      busy:{entity:"calendar.busy",busy_only:true},failed:{entity:"calendar.failed"}},
+    default_sources:["shared"],max_events:1,days:3,
+    profiles:{"person.example":{sources:["shared","private"]},
+      "3":{sources:["busy","failed"],show_location:false},"4":{sources:[]}}
+  }};
+  const settle = () => new Promise(resolve=>setImmediate(resolve));
+  card.setConfig({settings});
+  card.hass=api;
+  assert.ok(calls.includes("calendar.private"));
+  calls.length=0;
+  card.hass={...api,user:{id:"2",name:"Alex Example"}};
+  finish();
+  await settle();
+  assert.deepEqual(calls,["calendar.shared"]);
+  assert.doesNotMatch(hero().text,/calendar.private|Hidden/);
+  assert.match(hero().text,/Hall/);
+  assert.match(hero().text,/1 more/);
+  assert.match(hero().text,/Loaded v0.6.0/);
+  card.hass={...api,user:{id:"3"}};
+  await settle();
+  assert.match(hero().text,/Busy/);
+  assert.match(hero().text,/Unavailable/);
+  assert.doesNotMatch(hero().text,/Hall|calendar.busy|Second/);
+  card.hass={...api,user:{id:"4"}};
+  await settle();
+  assert.doesNotMatch(hero().text,/Family calendar|calendar.shared/);
+  const vm = require("node:vm");
+  const tools = vm.runInNewContext(require("node:fs").readFileSync("family-mobile-card.js","utf8")+
+    "\n({agendaWindow,normalizeEvent,eventsForDay})",{HTMLElement,customElements:{get:()=>true}});
+  for(const [day,hours] of [["2026-03-08",23],["2026-11-01",25]]){
+    const zone="America/Los_Angeles";
+    const [a,b]=tools.agendaWindow(day,zone,1);
+    assert.equal((b.time-a.time)/3600000,hours);
+    const event = tools.normalizeEvent({start:day,end:b.date,summary:"All day"},{},zone);
+    const timed = tools.normalizeEvent({start:day+"T13:00:00",end:day+"T14:00:00",summary:"Lunch"},{},zone);
+    assert.equal(timed.start,b.time-11*3600000);
+    assert.equal(tools.eventsForDay([timed,event],a.time,b.time,a.time,{}).length,2);
+    assert.equal(tools.eventsForDay([timed,event],a.time,b.time,timed.end,{}).length,1);
+    assert.equal(tools.eventsForDay([event],b.time,b.time+86400000,a.time,{}).length,0);
+  }
+  console.log("Profiles, stale requests, partial failures, privacy display and DST passed");
+}
+testAgenda().catch(error=>{console.error(error);process.exitCode=1});

@@ -38,3 +38,31 @@ Keep the module name aligned with the repository. Run `node --check family-mobil
 Version 0.5.0 needs no settings changes. The dashboard measures its available panel width after any sidebar. At 680 CSS pixels the forecast moves alongside the current readings and supporting cards use two columns. Below that width the cards stack. Outer padding scales from 12 to 24 pixels. Long names and meal titles wrap. The active condition stays beside the temperature and icon when space permits.
 
 After updating in HACS refresh the dashboard on each device. Set appearance to auto to resume automatic switching after testing a forced mode. Test at 360 px and tablet widths in both themes. Check long names, negative temperatures and missing readings.
+
+## Multi-calendar agenda · v0.6.0
+
+Existing configurations with only calendar continue to display a single event. To switch, copy the agenda block from settings.example.yaml into your local settings file, replacing its sample IDs. The agenda takes precedence over calendar. No card resource changes are required. The optional top-level show_version footer displays the loaded version and, if available, the HACS version from update.family_mobile_card. Override version_entity for a renamed update entity.
+
+### Select calendars by signed-in account
+
+Define any number of named sources with an entity ID, label (name) and quoted six-digit hex color. Set busy_only on a source to show Busy instead of its title, location or description. Only the selected calendars are requested. The card calls calendar.get_events separately for each selected source so a failed calendar does not suppress other calendars. Results are sorted by day, all-day first, then by start and title. Multi-day events appear on each day they overlap.
+
+Each profiles key is a linked person entity ID or an exact quoted Home Assistant user ID. Matching uses the signed-in account, never a display name. Use one key per account. Missing and duplicate matches fall back to default_sources, which defaults to none. A profile can override any display options below. Its sources list replaces default_sources. An empty list hides the agenda. Use distinct accounts on shared devices when the selection should follow the viewer.
+
+These are presentation filters. They do not restrict access to Home Assistant calendars, entity states or services. Busy-only details still reach the client. Anyone who can read dashboard configuration can see its settings. Keep sensitive calendars out of accounts that should not access them.
+
+### Display options
+
+| Agenda key | Default and behavior |
+| --- | --- |
+| enabled, title | true and Family calendar |
+| days | 3, limited to 1–14 calendar days beginning today in the Home Assistant time zone |
+| max_events | 4 per day, limited to 1–50 before the expandable remainder |
+| refresh_minutes | 5, limited to 1–60 minutes. Also reloads on account or date changes |
+| time_format | 12h or 24h |
+| show_time, show_end_time | Both true. Times use the home time zone |
+| show_all_day, hide_completed, highlight_active | All true. End times are exclusive |
+| show_calendar_name, show_location | Both true |
+| show_description, show_empty_days | Both false. Descriptions are plain text |
+
+Verify with node test.cjs from the repository root. Before relying on a profile, test it in its own signed-in session and verify any required access restrictions independently in Home Assistant.
