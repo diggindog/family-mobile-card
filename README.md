@@ -32,3 +32,9 @@ For a file-based dashboard, copy settings.example.yaml to /config/family-mobile/
 ## Maintenance
 
 Keep the module name aligned with the repository. Run `node --check family-mobile-card.js` and `node test.cjs` before releasing. The tests use synthetic Home Assistant states. Check phone and tablet rendering and a live forecast separately.
+
+## Responsive layout
+
+Version 0.5.0 needs no settings changes. The dashboard measures its available panel width after any sidebar. At 680 CSS pixels the forecast moves alongside the current readings and supporting cards use two columns. Below that width the cards stack. Outer padding scales from 12 to 24 pixels. Long names and meal titles wrap. The active condition stays beside the temperature and icon when space permits.
+
+After updating in HACS refresh the dashboard on each device. Set appearance to auto to resume automatic switching after testing a forced mode. Test at 360 px and tablet widths in both themes. Check long names, negative temperatures and missing readings.

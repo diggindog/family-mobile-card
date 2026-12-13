@@ -2,12 +2,23 @@
 const styles = `
   :host { display:block; container-type:inline-size; }
   * { box-sizing:border-box }
-  .home {display:grid;gap:12px;max-width:940px;margin:auto;grid-template-columns:minmax(0,1fr)}
-  article {padding:16px 18px;border-radius:18px;border:1px solid var(--line);background:#fff}
+  /* Size from the panel, so the Home Assistant sidebar never steals a column. */
+  .home {
+    display:grid; grid-template-columns:minmax(0,1fr);
+    gap:clamp(10px,1.6cqw,16px); max-width:1080px; margin:auto;
+    padding:clamp(12px,2cqw,24px);
+    padding-bottom:max(16px,env(safe-area-inset-bottom,0px));
+  }
+  .home > *, section > *, .day {min-width:0}
+  article {padding:14px 16px;border-radius:18px;border:1px solid var(--line);background:#fff}
   .dark article {background:#142231}
-  article h3 {font-size:.92rem;color:var(--accent);margin:0 0 6px}
+  article h3 {
+    display:flex; align-items:center; gap:8px;
+    font-size:max(15px,1rem); color:var(--accent); margin:0 0 7px;
+  }
+  article ha-icon {--mdc-icon-size:19px; display:inline-flex; flex:none}
   article p {margin:0;font-weight:500}
-  article small {color:var(--muted);display:block;margin-bottom:4px}
+  article small {font-size:max(14px,.93rem);color:var(--muted);display:block;margin-bottom:4px}
   @container (min-width:680px) {
     .home {grid-template-columns:repeat(2,minmax(0,1fr))}
     .hero,article:last-child:nth-child(even) {grid-column:1/-1}
@@ -15,7 +26,7 @@ const styles = `
   .home {
     --ink:#102e48; --muted:#34556d; --accent:#036969; --line:#173f601f;
     --sky:linear-gradient(125deg,#e4f4ff,#d2eff0); --paper:#ffffffbd;
-    color:var(--ink); font: 1rem/1.4 Roboto,system-ui,sans-serif;
+    color:var(--ink); font: max(16px,1rem)/1.4 Roboto,system-ui,sans-serif;
     overflow-wrap:anywhere;
   }
   .dark {
@@ -23,34 +34,39 @@ const styles = `
     --sky:linear-gradient(125deg,#192d47,#103d48); --paper:#08182580;
   }
   header, .row, .now {display:flex; align-items:center; gap:14px}
-  header {padding:17px 18px; justify-content:space-between}
+  header {padding:15px 16px; justify-content:space-between}
   header > div:first-child {min-width:0}
-  .date {font-size:.91rem; font-weight:550; color:var(--accent)}
-  h2 {font-size:clamp(1.28rem,6.1cqw,1.7rem); letter-spacing:-.035em; margin:3px 0 0; line-height:1.22}
-  .avatar {position:relative; flex:none; width:46px; height:46px; border-radius:50%; overflow:hidden;
+  .date {font-size:max(14px,.95rem); font-weight:550; color:var(--accent)}
+  h2 {font-size:clamp(1.28rem,5.95cqw,1.7rem); letter-spacing:-.035em; margin:3px 0 0; line-height:1.22}
+  .avatar {position:relative; flex:none; width:50px; height:50px; border-radius:50%; overflow:hidden;
     background:var(--sky); display:grid; place-items:center; font-weight:700}
   img {position:absolute; inset:0; width:100%; height:100%; object-fit:cover}
   .hero {border:1px solid var(--line); border-radius:22px; background:#fff; overflow:hidden}
   .hero.dark {background:#142231}
-  section {background:var(--sky); padding:18px; display:grid; gap:15px}
-  .row {justify-content:space-between; flex-wrap:wrap; gap:6px}
+  section {background:var(--sky); padding:16px; display:grid; gap:13px}
+  .row {justify-content:flex-start; flex-wrap:wrap; gap:10px 14px}
+  .now {gap:10px; max-width:100%; flex-wrap:wrap}
   .temp {font-size:clamp(2.7rem,14cqw,3.75rem); letter-spacing:-.065em; font-weight:550; line-height:1.1}
   .label {font-weight:650; font-size:1.06rem}
-  .details {font-size:.9rem; color:var(--muted); margin-top:6px}
+  .details {font-size:max(14px,.94rem); color:var(--muted); margin-top:6px}
   .forecast {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); background:var(--paper); border-radius:16px; padding:12px 0}
-  .day {display:grid; justify-items:center; gap:5px; font-size:.9rem; font-weight:600; align-content:start}
+  .day {display:grid; justify-items:center; gap:5px; font-size:max(14px,.94rem); font-weight:600; align-content:start}
   .day + .day {border-left:1px solid var(--line)}
   .range {display:flex; gap:7px; flex-wrap:wrap; justify-content:center}
   .low {font-weight:450; color:var(--muted)}
-  svg {width:34px; height:30px; color:var(--accent); display:block}
-  .now svg {width:66px; height:60px}
-  @container (min-width:620px) {
-    section {grid-template-columns:1fr 1fr; align-items:center; padding:22px 26px}
+  svg {width:40px; height:36px; color:var(--accent); display:block}
+  .now svg {width:60px; height:56px}
+  @container (min-width:680px) {
+    article {padding:20px 24px}
+    .avatar {width:56px;height:56px}
+    .now svg {width:72px;height:66px}
+    section {grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); align-items:center; padding:22px 26px}
     header {padding:20px 26px}
   }
-  @container (max-width:310px) {
+  @container (max-width:350px) {
     section,header {padding:13px}
-    .day {font-size:.81rem}
+    .day {font-size:max(14px,.88rem)}
+    .range {gap:4px}
     .now svg {width:48px}
   }
 `;
@@ -231,9 +247,14 @@ class FamilyMobileCard extends HTMLElement {
     } else panel.append(element("div","details","Daily forecast unavailable"));
     hero.append(panel);
     // Read only configured entities. Never interpret sensor strings as markup.
-    const add = (title, value, detail) => {
+    const add = (symbol, title, value, detail) => {
       const card = element("article","");
-      card.append(element("h3","",title));
+      const heading = element("h3","");
+      const icon = element("ha-icon","");
+      icon.setAttribute("icon", "mdi:" + symbol);
+      icon.setAttribute("aria-hidden", "true");
+      heading.append(icon, element("span","",title));
+      card.append(heading);
       if (detail) card.append(element("small","",detail));
       card.append(element("p","",value));
       home.append(card);
@@ -262,13 +283,13 @@ class FamilyMobileCard extends HTMLElement {
         }
       }
       if (fields.all_day) when += " · All day";
-      add("Family calendar", event ? fields.message || "No upcoming event listed" : "Calendar unavailable", fields.message && when);
+      add("calendar-month-outline", "Family calendar", event ? fields.message || "No upcoming event listed" : "Calendar unavailable", fields.message && when);
     }
     if (this.config.dinner) {
       const meal = get(this.config.dinner)?.state;
-      add("Dinner tonight", meal === "Unplanned" ? "No dinner planned yet" : meal || "Dinner unavailable");
+      add("silverware-fork-knife", "Dinner tonight", meal === "Unplanned" ? "No dinner planned yet" : meal || "Dinner unavailable");
     }
-    if (this.config.joke) add("Joke of the day", get(this.config.joke)?.state || "Waiting for today’s joke.");
+    if (this.config.joke) add("emoticon-happy-outline", "Joke of the day", get(this.config.joke)?.state || "Waiting for today’s joke.");
     this.shadowRoot.replaceChildren(element("style","",styles),home);
   }
 }

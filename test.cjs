@@ -2,6 +2,7 @@
 const assert = require("node:assert/strict");
 class Element {
   constructor(){ this.children=[]; this.style={}; this.isConnected=true; }
+  setAttribute(key,value){ this[key]=value; }
   attachShadow(){ this.shadowRoot=new Element(); }
   append(...nodes){ this.children.push(...nodes); }
   replaceChildren(...nodes){ this.children=nodes; }
@@ -50,6 +51,8 @@ card.hass={...hass,states:{...hass.states,
   "sensor.example_meal":{state:"Soup"},
   "sensor.example_joke":{state:"<b>Plain text</b>"}
 }};
+assert.deepEqual(hero().children.slice(1).map(section => section.children[0].children[0].icon),
+  ["mdi:calendar-month-outline","mdi:silverware-fork-knife","mdi:emoticon-happy-outline"]);
 assert.match(hero().text,/Community day/);
 assert.match(hero().text,/Soup/);
 assert.match(hero().text,/<b>Plain text/);
